@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PakDB Data Specification &amp; Extraction Methodology</title>
+  <meta name="description" content="Technical documentation for PakDB's Steam client data extraction pipeline, patch-version pinning, and exact BigInt rational drop-probability model." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://pakdb.github.io/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Crect width='32' height='32' rx='6' fill='%230b0d11'/%3E%3Crect x='6' y='5' width='5.5' height='22' rx='1.5' fill='%23f59e0b'/%3E%3Cpath d='M13.5 5H21.5C24.5376 5 27 7.46243 27 10.5C27 13.5376 24.5376 16 21.5 16H13.5V11.5H20.8C21.6 11.5 22.2 11 22.2 10.5C22.2 10 21.6 9.5 20.8 9.5H13.5V5Z' fill='%23f3f4f6'/%3E%3Crect x='13.5' y='18.5' width='11' height='3.2' rx='1' fill='%23f59e0b' fill-opacity='0.85'/%3E%3Crect x='13.5' y='23.5' width='7.5' height='3.2' rx='1' fill='%23e5e7eb' fill-opacity='0.42'/%3E%3C/svg%3E" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="PakDB Technical Documentation" />
+  <meta property="og:title" content="PakDB Data Specification &amp; Extraction Methodology" />
+  <meta property="og:description" content="How PakDB parses local Steam game builds into patch-pinned item databases, internal prefab IDs, and exact rational drop tables." />
+  <meta property="og:url" content="https://pakdb.github.io/" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://pakdb.gg/#organization",
+        "name": "PakDB",
+        "url": "https://pakdb.gg/",
+        "logo": "https://pakdb.gg/logo-512.png",
+        "email": "contact@pakdb.gg",
+        "description": "Ad-free Steam game databases, internal item IDs, exact rational drop tables, and client-side build calculators parsed directly from unpacked game client files.",
+        "sameAs": [
+          "https://github.com/pakdb",
+          "https://pakdb.github.io/",
+          "https://x.com/pakdbteam",
+          "https://peerlist.io/pakdb",
+          "https://peerlist.io/pakdb/project/pakdb",
+          "https://dev.to/pakdbgg"
+        ]
+      },
+      {
+        "@type": "TechArticle",
+        "headline": "PakDB Data Specification & Extraction Methodology",
+        "url": "https://pakdb.github.io/",
+        "datePublished": "2026-12-10",
+        "dateModified": "2026-12-28",
+        "author": { "@id": "https://pakdb.gg/#organization" },
+        "publisher": { "@id": "https://pakdb.gg/#organization" },
+        "about": "Deterministic game-client data extraction, patch version pinning, and exact BigInt rational probability modeling for Steam games."
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0d11;
+      --panel: #11151d;
+      --border: #1f2735;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.12);
+      --code-bg: #080a0e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: #fbbf24; text-decoration: none; }
+    a:hover { text-decoration: underline; color: #fde68a; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: #0e1117;
+      padding: 20px 0;
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: #fff;
+    }
+    .brand:hover { text-decoration: none; }
+    .badge {
+      font-size: 0.75rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+    }
+    .nav-links { display: flex; gap: 18px; font-size: 0.9rem; }
+    .hero { padding: 48px 0 34px; border-bottom: 1px solid var(--border); }
+    .eyebrow {
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin: 0 0 10px;
+    }
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(1.75rem, 3.5vw, 2.35rem);
+      line-height: 1.22;
+      color: #fff;
+    }
+    .lead {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 1.06rem;
+      max-width: 760px;
+    }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn {
+      display: inline-block;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .btn-primary { background: var(--accent); color: #0b0d11; }
+    .btn-primary:hover { background: #fbbf24; color: #0b0d11; text-decoration: none; }
+    .btn-ghost { border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+    .btn-ghost:hover { border-color: #374151; text-decoration: none; }
+    section { padding: 36px 0; border-bottom: 1px solid var(--border); }
+    h2 { margin: 0 0 14px; font-size: 1.35rem; color: #fff; }
+    h3 { margin: 22px 0 8px; font-size: 1.05rem; color: #f3f4f6; }
+    p { margin: 0 0 14px; color: #d1d5db; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 16px;
+      margin-top: 18px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card h3 { margin-top: 0; }
+    .card p { margin-bottom: 0; font-size: 0.93rem; color: var(--muted); }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.55;
+      color: #e5e7eb;
+      margin: 14px 0;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.86em;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    pre code { background: none; padding: 0; font-size: inherit; }
+    .table-wrap { overflow-x: auto; margin-top: 16px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: #151a24;
+      color: #f3f4f6;
+      font-weight: 600;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.84rem; color: var(--muted); }
+    footer { padding: 30px 0 44px; color: var(--muted); font-size: 0.86rem; }
+    .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="https://pakdb.gg/">
+        <span>PakDB</span>
+        <span class="badge">steam-game-pack-v1</span>
+      </a>
+      <nav class="nav-links" aria-label="Documentation navigation">
+        <a href="#methodology">Methodology</a>
+        <a href="#rationals">Rational Odds</a>
+        <a href="#schema">Pack Schema</a>
+        <a href="#databases">Indexed Builds</a>
+        <a href="https://pakdb.gg/">Live Portal ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <p class="eyebrow">Open Technical Specification</p>
+      <h1>Deterministic Steam Game-File Extraction &amp; Rational Drop-Odds Specification</h1>
+      <p class="lead">
+        <a href="https://pakdb.gg/">PakDB</a> generates static, ad-free reference databases and client-side build calculators
+        directly from local Steam game archives. This document specifies how unpacked client tables are normalized, version-pinned,
+        and verified before publication.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://pakdb.gg/">Browse All Databases on PakDB.gg</a>
+        <a class="btn btn-ghost" href="https://github.com/pakdb">GitHub Organization</a>
+      </div>
+    </div>
+
+    <section id="methodology">
+      <h2>1. Extraction &amp; Verification Pipeline</h2>
+      <p>
+        Traditional crowd-edited game wikis drift out of date across patches and frequently record rounded tooltip estimates instead
+        of engine values. Every database published on <a href="https://pakdb.gg/">pakdb.gg</a> follows four deterministic invariants:
+      </p>
+      <div class="grid">
+        <div class="card">
+          <h3>Direct Archive Parsing</h3>
+          <p>
+            Stats, internal prefab identifiers, crafting graphs, and sprite icons are read from unpacked Unity, Godot, and custom
+            data archives rather than manual transcription.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Patch Version Pinning</h3>
+          <p>
+            Each published game hub records the exact Steam build or semantic patch string it was built against so players can verify
+            whether a table matches the current release.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Relational Cross-Checks</h3>
+          <p>
+            Every recipe ingredient, enemy loot source, upgrade cost curve, and status modifier is validated against primary entity IDs
+            at build time to eliminate broken references.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="rationals">
+      <h2>2. Exact BigInt Rational Drop-Probability Model</h2>
+      <p>
+        Game engines store loot pools as integer weights, ticket counts, and multi-stage conditional branches. Converting integer
+        weights into IEEE-754 floating-point percentages prematurely introduces two common wiki defects: ultra-rare drops collapse to
+        <code>0.00%</code>, while intermediate fractions emit binary rounding noise such as <code>4.22979797979798%</code>.
+      </p>
+      <p>
+        PakDB models every probability edge as an exact <code>BigInt</code> rational tuple <code>(numerator, denominator)</code> reduced
+        by its Euclidean greatest common divisor, while preserving raw client pool weights alongside reduced per-roll odds:
+      </p>
+      <pre><code>// Chained ticket-pool example (Bongo Cat Legendary Cosmetic roll):
+// Tier pool weight: 1 / 500,001   ×   Uniform item share: 1 / 19
+// Exact per-chest probability  -&gt; 1 in 9,500,019 (0.0000105263%)
+
+// Multi-source enemy drop gate (Soda Dungeon 2 dedicated non-arena drop):
+// Reduced exact fraction       -&gt; 67 in 1,584 (4.2298% · ≈1 in 24)</code></pre>
+      <p>
+        During automated quality checks, mutually exclusive branches sharing an <code>exclusiveGroup</code> and source entity are summed
+        in exact rational arithmetic; any branch group whose total exceeds <code>1 / 1</code> fails the build immediately.
+      </p>
+    </section>
+
+    <section id="schema">
+      <h2>3. Normalized Pack Structure (<code>steam-game-pack-v1</code>)</h2>
+      <p>
+        Engine-specific adapters emit a normalized game pack compiled into read-only SQLite indexes and static HTML routes
+        (<code>/[game]/[collection]/</code>, <code>/[game]/item-ids/</code>, and offline browser calculators):
+      </p>
+      <pre><code>{
+  "schema_version": "steam-game-pack-v1",
+  "game": {
+    "slug": "warhammer-survivors",
+    "steam_appid": 3669620,
+    "engine": "unity",
+    "patch_version": "3.0.2"
+  },
+  "collections": ["characters", "weapons", "passives", "relics", "enemies", "stages"],
+  "relations": ["dropped_by", "crafted_from", "evolves_into", "unlocked_by"]
+}</code></pre>
+    </section>
+
+    <section id="databases">
+      <h2>4. Live Indexed Steam Databases</h2>
+      <p>
+        The following Steam game databases are actively maintained and served as zero-ad static reference hubs on
+        <a href="https://pakdb.gg/">pakdb.gg</a>:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Game Database</th>
+              <th>Steam AppID</th>
+              <th>Engine</th>
+              <th>Pinned Build / Scope</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="https://pakdb.gg/warhammer-survivors/">Warhammer Survivors Database</a></td>
+              <td class="mono">3669620</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 3.0.2 · Weapons, Characters, Relics &amp; Evolutions</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/gearsmith/">GEARSMITH Database &amp; Build Planner</a></td>
+              <td class="mono">5467120</td>
+              <td class="mono">Godot</td>
+              <td class="mono">Patch 1.1.6 · Runes, Weapons, DPS &amp; Loadout Planner</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/soda-dungeon-2/">Soda Dungeon 2 Database</a></td>
+              <td class="mono">946050</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 1.2.2 (Build 125) · Drop Odds, Crafting &amp; Relics</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/bongo-cat/">Bongo Cat Drop Odds &amp; Item Database</a></td>
+              <td class="mono">3419430</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Chest Pool Fractions, Exchange Rules &amp; Event Schedules</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/booster-pack-heroes/">Booster Pack Heroes Database</a></td>
+              <td class="mono">4618570</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 1.0.68d · Cards, Packs &amp; Synergies</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/here-comes-the-horde/">Here Comes the Horde Database</a></td>
+              <td class="mono">5066010</td>
+              <td class="mono">Custom</td>
+              <td class="mono">Patch 1.2.4 · Units, Upgrades &amp; Wave Tables</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/10-million-pixels/">10 Million Pixels Database</a></td>
+              <td class="mono">4738100</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 1.0.1 · Balls, Skills, Abilities &amp; Upgrades</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/scrapscrap/">SCRAPSCRAP Database</a></td>
+              <td class="mono">5279840</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 1.0.120 · Scrap Tiers, Upgrades &amp; Unlocks</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/shred-a-billion/">SHRED A BILLION Database</a></td>
+              <td class="mono">5472080</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 1.0.26 · Tools, Multipliers &amp; Progression</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/lost-bitcoin/">Lost Bitcoin Database</a></td>
+              <td class="mono">5427110</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Patch 0.1.0 · Forge Projects, Scrap &amp; Automation</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/towers-of-babble/">Towers of Babble Database</a></td>
+              <td class="mono">4984400</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Towers, Modifiers &amp; Build Reference</td>
+            </tr>
+            <tr>
+              <td><a href="https://pakdb.gg/quadrillion-carrots/">Quadrillion Carrots Database</a></td>
+              <td class="mono">5152560</td>
+              <td class="mono">Unity</td>
+              <td class="mono">Tools, 59 Upgrade Cost Curves, Zones &amp; New Game+</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <div>
+        Maintained by <a href="https://pakdb.gg/">PakDB</a> ·
+        <a href="https://pakdb.gg/about/">About &amp; Data Corrections</a> ·
+        <a href="https://pakdb.gg/privacy/">Privacy Policy</a>
+      </div>
+      <div>
+        <a href="https://github.com/pakdb">GitHub</a> ·
+        <a href="https://x.com/pakdbteam">X (@pakdbteam)</a> ·
+        <a href="https://dev.to/pakdbgg">DEV</a> ·
+        <a href="https://peerlist.io/pakdb">Peerlist</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
